@@ -2,59 +2,55 @@
 <html>
 <head>
 <meta charset="UTF-8">
-<title>Hedge Detector</title>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@2.1.5/dist/tesseract.min.js"></script>
+<title>Hedge Detector PRO</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
 <style>
-body { font-family: Arial; background:#111; color:#eee; }
-textarea { width:100%; height:150px; }
-.tab { margin:10px 0; }
-.warning-yellow { color:yellow; font-weight:bold; }
-.warning-red { color:red; font-weight:bold; }
-.warning-purple { color:purple; font-weight:bold; }
-.warning-bordo { color:#800000; font-style:italic; }
+body { background:#111; color:#eee; font-family:Arial; padding:20px;}
+textarea { width:100%; height:150px; margin-bottom:10px;}
+button { padding:10px; margin:5px;}
+.yellow { color:yellow; font-weight:bold;}
+.red { color:red; font-weight:bold;}
+.purple { color:purple; font-weight:bold;}
 </style>
 </head>
 
 <body>
 
-<h2>HEDGE DETECTOR</h2>
+<h2>HEDGE DETECTOR PRO</h2>
 
-<div class="tab">
-<h3>MT5 DAILY</h3>
-<textarea id="dailyInput"></textarea>
-</div>
+<h3>MT5 DATA</h3>
+<textarea id="data"></textarea>
 
-<div class="tab">
-<h3>MT5 HISTORY</h3>
-<textarea id="historyInput"></textarea>
-</div>
+<h3>📸 Screenshot</h3>
+<input type="file" id="img">
+<button onclick="readImg()">Read Image</button>
 
-<div class="tab">
-<h3>📸 Screenshot Upload</h3>
-<input type="file" id="imageInput">
-<button onclick="readImage()">Resmi Oku</button>
-</div>
-
+<br><br>
 <button onclick="analyze()">ANALYZE</button>
 
-<h3>RESULTS</h3>
-<div id="output"></div>
+<h3>RESULT</h3>
+<div id="out"></div>
 
 <script>
 
-function parseTrades(text){
+function cleanNumber(x){
+    if(!x) return 0;
+    return parseFloat(x.replace(",",".").replace(/[^\d.-]/g,"")) || 0;
+}
+
+function parse(text){
     let lines = text.split("\n");
     let trades = [];
 
-    lines.forEach(line=>{
-        let parts = line.split("\t");
-        if(parts.length > 5){
+    lines.forEach(l=>{
+        let parts = l.trim().split(/\s+/);
+
+        if(parts.length > 6){
             trades.push({
-                lot: parseFloat(parts[2]) || 0,
-                profit: parseFloat(parts[5]) || 0,
-                sl: parseFloat(parts[6]) || 0,
-                tp: parseFloat(parts[7]) || 0,
-                time: parts[0]
+                lot: cleanNumber(parts[2]),
+                profit: cleanNumber(parts[parts.length-1]),
+                sl: cleanNumber(parts[5]),
+                tp: cleanNumber(parts[6])
             });
         }
     });
@@ -62,104 +58,82 @@ function parseTrades(text){
     return trades;
 }
 
-function std(arr){
-    let avg = arr.reduce((a,b)=>a+b,0)/arr.length;
-    return Math.sqrt(arr.map(x=>Math.pow(x-avg,2)).reduce((a,b)=>a+b)/arr.length);
-}
-
-function similar(a,b,percent){
-    return Math.abs(a-b) <= Math.abs(a)*(percent/100);
+function similar(a,b,p){
+    return Math.abs(a-b) <= Math.abs(a)*(p/100);
 }
 
 function analyze(){
 
-    let text = document.getElementById("dailyInput").value + "\n" +
-               document.getElementById("historyInput").value;
+    let text = document.getElementById("data").value;
+    let trades = parse(text);
 
-    let trades = parseTrades(text);
-
-    let output = "";
+    let out = "";
     let score = 0;
 
-    let consecutiveSL = 0;
-    let consecutiveLot = 0;
-    let consecutiveTP = 0;
+    let slCount=0, lotCount=0, tpCount=0;
 
     for(let i=1;i<trades.length;i++){
 
-        let prev = trades[i-1];
-        let curr = trades[i];
+        let a = trades[i-1];
+        let b = trades[i];
 
-        // SL kontrol
-        if(similar(prev.profit, curr.profit,15)){
-            consecutiveSL++;
-        } else {
-            consecutiveSL = 0;
+        // SL
+        if(similar(a.profit,b.profit,15)){
+            slCount++;
+        } else slCount=0;
+
+        if(slCount==2){
+            out += "<div class='yellow'>SL</div>";
+            score+=20;
+        }
+        if(slCount>=3){
+            out += "<div class='red'>SL</div>";
+            score+=60;
         }
 
-        if(consecutiveSL == 2){
-            output += "<div class='warning-yellow'>SL</div>";
-            score += 20;
+        // LOT
+        if(similar(a.lot,b.lot,20)){
+            lotCount++;
+        } else lotCount=0;
+
+        if(lotCount==3){
+            out += "<div class='yellow'>LOT</div>";
+            score+=20;
+        }
+        if(lotCount>=4){
+            out += "<div class='red'>LOT</div>";
+            score+=60;
         }
 
-        if(consecutiveSL >=3){
-            output += "<div class='warning-red'>SL</div>";
-            score += 60;
-        }
+        // TP
+        if(similar(a.tp,b.tp,20)){
+            tpCount++;
+        } else tpCount=0;
 
-        // LOT kontrol
-        if(similar(prev.lot, curr.lot,20)){
-            consecutiveLot++;
-        } else {
-            consecutiveLot = 0;
-        }
-
-        if(consecutiveLot ==3){
-            output += "<div class='warning-yellow'>LOT</div>";
-            score += 20;
-        }
-
-        if(consecutiveLot >=4){
-            output += "<div class='warning-red'>LOT</div>";
-            score += 60;
-        }
-
-        // TP kontrol
-        if(similar(prev.tp, curr.tp,20)){
-            consecutiveTP++;
-        } else {
-            consecutiveTP = 0;
-        }
-
-        if(consecutiveTP >=3){
-            output += "<div class='warning-yellow'>TP</div>";
-            score += 20;
+        if(tpCount>=3){
+            out += "<div class='yellow'>TP</div>";
+            score+=20;
         }
 
     }
 
-    // PUANLAMA
-    if(score >= 100){
-        output += "<div class='warning-red'>%100 HEDGER</div>";
-    } else if(score >= 60){
-        output += "<div class='warning-red'>RISKLI TRADER</div>";
+    // FINAL
+    if(score >=100){
+        out += "<div class='red'>%100 HEDGER</div>";
+    } else if(score >=60){
+        out += "<div class='red'>RISKLI</div>";
     }
 
-    output += "<br>Score: " + score;
+    out += "<br>Score: "+score;
 
-    document.getElementById("output").innerHTML = output;
+    document.getElementById("out").innerHTML = out;
 }
 
-// OCR
-function readImage(){
-    let file = document.getElementById("imageInput").files[0];
+function readImg(){
+    let file = document.getElementById("img").files[0];
 
-    Tesseract.recognize(
-        file,
-        'eng',
-        { logger: m => console.log(m) }
-    ).then(({ data: { text } }) => {
-        document.getElementById("dailyInput").value = text;
+    Tesseract.recognize(file, 'eng').then(res=>{
+        document.getElementById("data").value = res.data.text;
     });
 }
 
