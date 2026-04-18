@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Hedge Detector</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@2.1.5/dist/tesseract.min.js"></script>
+<style>
+body { font-family: Arial; background:#111; color:#eee; }
+textarea { width:100%; height:150px; }
+.tab { margin:10px 0; }
+.warning-yellow { color:yellow; font-weight:bold; }
+.warning-red { color:red; font-weight:bold; }
+.warning-purple { color:purple; font-weight:bold; }
+.warning-bordo { color:#800000; font-style:italic; }
+</style>
+</head>
+
+<body>
+
+<h2>HEDGE DETECTOR</h2>
+
+<div class="tab">
+<h3>MT5 DAILY</h3>
+<textarea id="dailyInput"></textarea>
+</div>
+
+<div class="tab">
+<h3>MT5 HISTORY</h3>
+<textarea id="historyInput"></textarea>
+</div>
+
+<div class="tab">
+<h3>📸 Screenshot Upload</h3>
+<input type="file" id="imageInput">
+<button onclick="readImage()">Resmi Oku</button>
+</div>
+
+<button onclick="analyze()">ANALYZE</button>
+
+<h3>RESULTS</h3>
+<div id="output"></div>
+
+<script>
+
+function parseTrades(text){
+    let lines = text.split("\n");
+    let trades = [];
+
+    lines.forEach(line=>{
+        let parts = line.split("\t");
+        if(parts.length > 5){
+            trades.push({
+                lot: parseFloat(parts[2]) || 0,
+                profit: parseFloat(parts[5]) || 0,
+                sl: parseFloat(parts[6]) || 0,
+                tp: parseFloat(parts[7]) || 0,
+                time: parts[0]
+            });
+        }
+    });
+
+    return trades;
+}
+
+function std(arr){
+    let avg = arr.reduce((a,b)=>a+b,0)/arr.length;
+    return Math.sqrt(arr.map(x=>Math.pow(x-avg,2)).reduce((a,b)=>a+b)/arr.length);
+}
+
+function similar(a,b,percent){
+    return Math.abs(a-b) <= Math.abs(a)*(percent/100);
+}
+
+function analyze(){
+
+    let text = document.getElementById("dailyInput").value + "\n" +
+               document.getElementById("historyInput").value;
+
+    let trades = parseTrades(text);
+
+    let output = "";
+    let score = 0;
+
+    let consecutiveSL = 0;
+    let consecutiveLot = 0;
+    let consecutiveTP = 0;
+
+    for(let i=1;i<trades.length;i++){
+
+        let prev = trades[i-1];
+        let curr = trades[i];
+
+        // SL kontrol
+        if(similar(prev.profit, curr.profit,15)){
+            consecutiveSL++;
+        } else {
+            consecutiveSL = 0;
+        }
+
+        if(consecutiveSL == 2){
+            output += "<div class='warning-yellow'>SL</div>";
+            score += 20;
+        }
+
+        if(consecutiveSL >=3){
+            output += "<div class='warning-red'>SL</div>";
+            score += 60;
+        }
+
+        // LOT kontrol
+        if(similar(prev.lot, curr.lot,20)){
+            consecutiveLot++;
+        } else {
+            consecutiveLot = 0;
+        }
+
+        if(consecutiveLot ==3){
+            output += "<div class='warning-yellow'>LOT</div>";
+            score += 20;
+        }
+
+        if(consecutiveLot >=4){
+            output += "<div class='warning-red'>LOT</div>";
+            score += 60;
+        }
+
+        // TP kontrol
+        if(similar(prev.tp, curr.tp,20)){
+            consecutiveTP++;
+        } else {
+            consecutiveTP = 0;
+        }
+
+        if(consecutiveTP >=3){
+            output += "<div class='warning-yellow'>TP</div>";
+            score += 20;
+        }
+
+    }
+
+    // PUANLAMA
+    if(score >= 100){
+        output += "<div class='warning-red'>%100 HEDGER</div>";
+    } else if(score >= 60){
+        output += "<div class='warning-red'>RISKLI TRADER</div>";
+    }
+
+    output += "<br>Score: " + score;
+
+    document.getElementById("output").innerHTML = output;
+}
+
+// OCR
+function readImage(){
+    let file = document.getElementById("imageInput").files[0];
+
+    Tesseract.recognize(
+        file,
+        'eng',
+        { logger: m => console.log(m) }
+    ).then(({ data: { text } }) => {
+        document.getElementById("dailyInput").value = text;
+    });
+}
+
+</script>
+
+</body>
+</html>
